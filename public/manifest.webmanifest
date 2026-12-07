@@ -6,5 +6,13 @@
   "display": "standalone",
   "background_color": "#080b14",
   "theme_color": "#090d18",
-  "orientation": "portrait"
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/aura-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }
