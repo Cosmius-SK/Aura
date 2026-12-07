@@ -1,0 +1,10 @@
+{
+  "name": "AURA",
+  "short_name": "AURA",
+  "description": "A family-friendly voice companion.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080b14",
+  "theme_color": "#090d18",
+  "orientation": "portrait"
+}
