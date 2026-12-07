@@ -1,89 +1,111 @@
 # AURA — Voice Provider Evaluation
 
-**Status:** Initial research; hands-on browser/device benchmark still required.  
-**Decision:** Use OpenAI Realtime API over WebRTC as the first V0.1 technical-spike candidate. Do not treat this as a permanent provider lock-in.
+**Status:** Reference-aligned first implementation decision. Device benchmark pending.  
+**Decision:** Follow Mark LVIII's Gemini Live architecture for the first working voice prototype. Use the current supported Gemini Live model rather than pinning the reference repository's older model ID.
 
-## 1. Evaluation outcome
+## 1. What the reference actually does
 
-OpenAI Realtime is the recommended first prototype because its current official browser guidance explicitly supports speech-to-speech voice agents, WebRTC, barge-in, natural turn-taking, and short-lived client secrets. The browser can carry audio over WebRTC while the Vercel backend creates the session or ephemeral credential.
+The current Mark LVIII source uses:
+- Google Gemini Live API for its primary conversation.
+- Google's `google-genai` Python SDK.
+- A persistent bidirectional Live session.
+- Native audio streaming rather than a separate speech-to-text → LLM → text-to-speech chain.
+- 16 kHz mono PCM input and 24 kHz PCM output.
+- Server-side turn detection, streamed audio responses, and interruption handling.
+- A current model constant in `main.py` of `models/gemini-3.1-flash-live-preview` at the time inspected.
 
-Relevant official documentation:
-- Realtime API getting started: https://developers.openai.com/api/docs/guides/realtime
-- WebRTC connection guide: https://developers.openai.com/api/docs/guides/voice-webrtc
-- Client secret API: https://developers.openai.com/api/reference/resources/realtime/subresources/client_secrets/methods/create
-- Voice agent quickstart: https://openai.github.io/openai-agents-js/guides/voice-agents/quickstart/
+Its optional provider pipeline is a separate alternative, not the default conversation engine. The README and source also describe local/hosted STT, LLM, and TTS engines. AURA will not implement that fallback pipeline in V0.1.
 
-The official quickstart currently demonstrates `gpt-realtime-2.1`. Confirm model availability, account access, pricing, and terms before implementation or production use.
+Reference files:
+- https://github.com/FatihMakes/Mark-LVIII/blob/main/main.py
+- https://github.com/FatihMakes/Mark-LVIII/blob/main/core/gemini.py
+- https://github.com/FatihMakes/Mark-LVIII/blob/main/readme.md
 
-## 2. Alternatives worth testing
+## 2. AURA's implementation choice
 
-### Google Gemini Live
+**Use Gemini Live API + `@google/genai` in TypeScript.**
 
-Gemini Live is a credible alternative for native real-time audio conversations. Its ephemeral-token documentation describes short-lived client credentials for direct client access, but the documentation surfaced in the initial research marks that feature as Preview. Verify current model, browser transport, token constraints, and availability directly before building an adapter.
+This follows the same native Live API path, adapted for a browser PWA and Vercel:
+- Browser captures microphone audio after explicit user action.
+- Vercel server creates a narrowly constrained, short-lived Gemini ephemeral token.
+- Browser uses that token to establish the Gemini Live WebSocket session directly.
+- Browser streams microphone audio and plays streamed model audio.
+- Browser handles transcript events, interruption, stop, and connection status.
 
-Documentation: https://ai.google.dev/gemini-api/docs/live-api
+This avoids relaying continuous audio through a Vercel Function. Google's Live API documentation describes WebSocket client-to-server integration and recommends ephemeral tokens for client-side access. Verify exact API version and token support against the current SDK/docs when implementing.
 
-### Vercel AI SDK realtime
+Current official implementation references:
+- Gemini Live API overview: https://ai.google.dev/gemini-api/docs/live
+- Gemini Live API ephemeral tokens: https://ai.google.dev/gemini-api/docs/live-api/ephemeral-tokens
+- Official Gemini Live API developer skill and SDK examples: https://github.com/google-gemini/gemini-skills/tree/main/skills/gemini-live-api-dev
+- Official browser/WebSocket example: https://github.com/google-gemini/gemini-live-api-examples
 
-Vercel AI SDK 7 documents provider-agnostic realtime support and AI Gateway integration. The relevant realtime APIs are described as experimental. This may be useful later for normalization and observability, but AURA should not make an experimental abstraction a hard dependency before the direct provider path is validated.
+## 3. Model selection
 
-Documentation:
-- https://vercel.com/blog/ai-sdk-7
-- https://vercel.com/changelog/realtime-voice-speech-and-transcription-now-supported-on-ai-gateway
+The reference source currently names `gemini-3.1-flash-live-preview`. Google's current developer guidance identifies `gemini-4-live` as the current Live model and lists the older 3.1/3.8 Live models as legacy.
 
-## 3. Proposed first technical spike
+For AURA:
+- First candidate: `gemini-4-live`, fast default mode.
+- Compatibility fallback: choose only after verifying current model availability and supported config.
+- Do not blindly copy the reference's older model string.
+- Record the model ID and API version in one server-owned configuration module.
 
-Build a deliberately small browser test page and server endpoint:
+Model availability and pricing must be confirmed for the actual Google project before a family trial.
+
+## 4. Why native Live rather than a local STT/LLM/TTS chain
+
+The reference's own README explains the trade-off: native Live combines input audio, model response, output audio, and server turn detection in one session. A separated pipeline has multiple serial stages and typically costs more latency; it may be useful later for offline operation or provider flexibility, but it is not our first-success path.
+
+We will first prove one continuous native Live conversation. No fallback pipeline, tools, camera, screen, desktop actions, or avatar in this milestone.
+
+## 5. V0.1 technical spike
 
 1. User explicitly taps Connect.
-2. Browser requests microphone access.
-3. Browser asks the Vercel server for a session credential.
-4. Server uses its environment-held provider key to create a short-lived Realtime client secret with a constrained session configuration.
-5. Browser establishes a WebRTC session using the short-lived credential.
-6. Browser renders connection/listening/responding states and supports interruption.
-7. User can stop the session; peer connection and microphone tracks are closed.
+2. Browser requests microphone permission.
+3. Browser calls a Vercel route to request an ephemeral token.
+4. Server uses `GEMINI_API_KEY` from server-only environment configuration to mint a short-lived token with fixed model and constrained session config.
+5. Browser creates a `GoogleGenAI` client using the ephemeral token and the API version required by the current token/Live endpoint.
+6. Browser connects to Gemini Live over WebSocket.
+7. Browser streams 16 kHz mono PCM audio; receives and plays 24 kHz mono PCM audio.
+8. Browser processes all audio parts and transcript events in each server message.
+9. On an interruption event, immediately stop playback and clear queued audio.
+10. On stop or failure, close the session and release microphone/audio resources.
 
-Do not put a standard provider API key in browser code, local storage, query strings, or source control. Add rate limiting and request validation to the session endpoint before exposing it publicly.
+The token endpoint must not accept arbitrary model names, system instructions, or provider settings from the browser. Validate origin/request shape and apply rate limits before public exposure.
 
-## 4. Benchmark plan
+## 6. Benchmark plan
 
-Run the same scripted conversations on at least:
+Run the same scripted conversations on:
 - iPhone Safari (PWA/browser)
 - Android Chrome
 - Desktop Chrome or Edge
 
-Test cases:
-1. Simple greeting and short factual question.
-2. User pauses mid-sentence, then continues.
-3. User interrupts the assistant while it is speaking.
-4. Background noise and ordinary household acoustics.
-5. English conversation.
-6. Hindi conversation.
-7. Mixed English/Hindi conversation.
+Test:
+1. Greeting and short factual question.
+2. Mid-sentence pause and continuation.
+3. User interruption while the assistant is speaking.
+4. Ordinary household background noise.
+5. English.
+6. Hindi.
+7. Mixed English/Hindi.
 8. Network interruption and recovery.
-9. Permission denied, then permission granted.
-10. Session expiration or provider error.
+9. Permission denied, then granted.
+10. Session expiry and provider error.
 
-Record:
-- Time from Connect tap to session ready.
-- Time from end-of-user-turn to first audible assistant audio.
-- Interrupt-to-audio-stop time.
-- Reconnect success and duration.
-- User-rated naturalness and comprehension.
-- Error categories and approximate cost per minute/session.
+Record connection time, time from end-of-user-turn to first audible response, interruption stop time, reconnect result, comprehension/naturalness, error categories, and approximate cost.
 
-Do not invent pass thresholds before collecting a baseline. Set numeric acceptance targets after the first measured runs.
+Set numeric acceptance targets only after measuring the first baseline.
 
-## 5. Privacy and safety gates
+## 7. Privacy and safety gates
 
-Before a family trial:
-- Review provider retention, training use, regional processing, and applicable age-related terms.
-- Keep the provider master key server-side.
-- Use short-lived credentials and restrictive session configuration.
-- Avoid storing audio or transcripts by default.
-- Display microphone/session state and provide a clear stop control.
-- Do not expose tools, web search, device control, or external actions in this spike.
+- Provider master key stays server-side.
+- Ephemeral token is short-lived, scoped, and never persisted by the client.
+- Microphone access begins only after explicit user action.
+- Show clear microphone/session status and a visible stop control.
+- No persistent audio or transcript storage by default.
+- Review Google's data handling, retention, regional processing, pricing, and age-related terms before family trial.
+- No external tools, web search, device control, camera, or screen sharing in this spike.
 
-## 6. Decision to revisit
+## 8. Decision to revisit
 
-After the OpenAI prototype works, compare at least one alternative using the same devices and test script. Keep the application-level provider seam, but do not build speculative multi-provider complexity before there is a second validated implementation.
+After the Gemini Live prototype works, compare another provider only if measurements show a meaningful reason. Keep provider-specific code behind a narrow application seam, but do not add a second implementation before the first succeeds.
