@@ -4,15 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { GoogleGenAI, Modality } from "@google/genai";
 
 type Status = "idle" | "connecting" | "listening" | "speaking" | "error";
-
 const MODEL = "gemini-4-live";
 const SAMPLE_RATE_IN = 16_000;
 const SAMPLE_RATE_OUT = 24_000;
 
 function bytesToBase64(bytes: Uint8Array) {
   let binary = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
 function base64ToBytes(value: string) {
@@ -39,7 +37,6 @@ function floatToPcm16(samples: Float32Array) {
 
 export default function Home() {
   const [status, setStatus] = useState<Status>("idle");
-  const [transcript, setTranscript] = useState("Tap the microphone and say hello.");
   const [error, setError] = useState("");
   const sessionRef = useRef<any>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -66,7 +63,7 @@ export default function Home() {
     sourceRef.current?.disconnect();
     streamRef.current?.getTracks().forEach((track) => track.stop());
     stopPlayback();
-    try { sessionRef.current?.close(); } catch { /* session already closed */ }
+    try { sessionRef.current?.close(); } catch { /* already closed */ }
     sessionRef.current = null;
     await Promise.all([
       inputContextRef.current?.close().catch(() => undefined),
@@ -85,7 +82,7 @@ export default function Home() {
     processorRef.current?.disconnect();
     sourceRef.current?.disconnect();
     streamRef.current?.getTracks().forEach((track) => track.stop());
-    try { sessionRef.current?.close(); } catch { /* ignore unmount cleanup */ }
+    try { sessionRef.current?.close(); } catch { /* unmount cleanup */ }
     void inputContextRef.current?.close();
     void outputContextRef.current?.close();
   }, []);
@@ -94,9 +91,8 @@ export default function Home() {
     if (activeRef.current || status === "connecting") return;
     setError("");
     setStatus("connecting");
-    setTranscript("Connecting to AURA…");
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access is not available in this browser. Use a secure HTTPS connection.");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access is unavailable in this browser.");
       const response = await fetch("/api/live-token", { method: "POST" });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
@@ -114,13 +110,11 @@ export default function Home() {
         model: model || MODEL,
         config: { responseModalities: [Modality.AUDIO], inputAudioTranscription: {}, outputAudioTranscription: {} },
         callbacks: {
-          onopen: () => { setStatus("listening"); setTranscript("Listening…"); },
+          onopen: () => setStatus("listening"),
           onmessage: (message: any) => {
             const content = message.serverContent;
             if (!content) return;
             if (content.interrupted) { stopPlayback(); setStatus("listening"); }
-            if (content.inputTranscription?.text) setTranscript((current) => current + "\nYou: " + content.inputTranscription.text);
-            if (content.outputTranscription?.text) setTranscript((current) => current + "\nAURA: " + content.outputTranscription.text);
             for (const part of content.modelTurn?.parts ?? []) {
               const encoded = part.inlineData?.data;
               if (!encoded) continue;
@@ -168,50 +162,34 @@ export default function Home() {
       source.connect(processor);
       processor.connect(inputContext.destination);
       setStatus("listening");
-      setTranscript("Connected. Say hello!");
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Unable to start the voice session.";
-      setError(message);
-      setStatus("error");
       await stop();
+      setError(message);
       setStatus("error");
     }
   };
 
   const connected = status === "listening" || status === "speaking";
-  const statusLabel = status === "idle" ? "READY WHEN YOU ARE" : status === "connecting" ? "CONNECTING…" : status === "listening" ? "LISTENING" : status === "speaking" ? "AURA IS SPEAKING" : "CONNECTION ISSUE";
+  const label = status === "speaking" ? "SPEAKING" : status === "listening" ? "LISTENING" : status === "connecting" ? "CONNECTING" : status === "error" ? "UNAVAILABLE" : "TAP TO TALK";
 
   return (
-    <main className="shell">
-      <header className="topbar">
-        <div className="wordmark"><span className="mark">A</span><span>AURA</span></div>
-        <span className="version">VOICE LAB · 0.1</span>
-      </header>
-      <section className="hero">
-        <p className="eyebrow">A FAMILY VOICE COMPANION</p>
-        <h1>Talk naturally.<br /><span>Explore endlessly.</span></h1>
-        <p className="intro">AURA is finding its voice. This first experiment focuses on one thing: a natural, responsive conversation.</p>
-        <div className={`avatar-wrap state-${status}`} aria-label="AURA animated avatar">
-          <img src="/aura-face.gif" alt="AURA, your AI companion" className="aura-avatar" />
-          <span className="avatar-halo" />
+    <main className={`aura-screen state-${status}`}>
+      <section className="aura-stage" aria-label="AURA voice companion">
+        <div className="avatar-frame">
+          <img key="aura-avatar" src="/aura-face.gif?v=2" alt="AURA" className="aura-avatar" />
+          <span className="avatar-glow" aria-hidden="true" />
         </div>
-        <p className="status" role="status">{statusLabel}</p>
-        <div className="controls">
+        <p className="voice-state" role="status">{label}</p>
+        {error && <p className="voice-error" role="alert">{error}</p>}
+        <div className="voice-control">
           {connected ? (
-            <button className="stop-button" onClick={() => void stop()} aria-label="Stop voice session"><span className="stop-icon" /> Stop conversation</button>
+            <button className="stop-button" onClick={() => void stop()} aria-label="Stop conversation"><span className="stop-square" /></button>
           ) : (
-            <button className="connect-button" onClick={() => void connect()} disabled={status === "connecting"}>
-              <span className="mic-icon">●</span>{status === "connecting" ? "Connecting…" : "Start talking"}
-            </button>
+            <button className="start-button" onClick={() => void connect()} disabled={status === "connecting"} aria-label="Start talking"><span className="mic-symbol">●</span></button>
           )}
         </div>
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="transcript" aria-live="polite">
-          <div className="transcript-label">SESSION ACTIVITY</div>
-          <p>{transcript}</p>
-        </div>
       </section>
-      <footer>Microphone access starts only when you choose to connect. Audio is not stored by this prototype.</footer>
     </main>
   );
 }
