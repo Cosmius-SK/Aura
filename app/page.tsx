@@ -12,26 +12,21 @@ const SAMPLE_RATE_OUT = 24_000;
 function bytesToBase64(bytes: Uint8Array) {
   let binary = "";
   const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
+  for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   return btoa(binary);
 }
-
 function base64ToBytes(value: string) {
   const binary = atob(value);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
-
 function pcm16ToFloat32(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const samples = new Float32Array(Math.floor(bytes.byteLength / 2));
   for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
   return samples;
 }
-
 function floatToPcm16(samples: Float32Array) {
   const buffer = new ArrayBuffer(samples.length * 2);
   const view = new DataView(buffer);
@@ -100,12 +95,8 @@ export default function Home() {
     setError("");
     setStatus("connecting");
     setTranscript("Connecting to AURA…");
-
     try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error("Microphone access is not available in this browser. Use a secure HTTPS connection.");
-      }
-
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access is not available in this browser. Use a secure HTTPS connection.");
       const response = await fetch("/api/live-token", { method: "POST" });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
@@ -113,108 +104,66 @@ export default function Home() {
       }
       const { token, model } = await response.json();
       if (!token) throw new Error("The server did not return a session token.");
-
-      const ai = new GoogleGenAI({
-        apiKey: token,
-        httpOptions: { apiVersion: "v1beta" },
-      });
-
+      const ai = new GoogleGenAI({ apiKey: token, httpOptions: { apiVersion: "v1beta" } });
       const outputContext = new AudioContext({ sampleRate: SAMPLE_RATE_OUT });
       const inputContext = new AudioContext({ sampleRate: SAMPLE_RATE_IN });
       outputContextRef.current = outputContext;
       inputContextRef.current = inputContext;
       await Promise.all([outputContext.resume(), inputContext.resume()]);
-
       const session = await ai.live.connect({
         model: model || MODEL,
-        config: {
-          responseModalities: [Modality.AUDIO],
-          inputAudioTranscription: {},
-          outputAudioTranscription: {},
-        },
+        config: { responseModalities: [Modality.AUDIO], inputAudioTranscription: {}, outputAudioTranscription: {} },
         callbacks: {
-          onopen: () => {
-            setStatus("listening");
-            setTranscript("Listening…");
-          },
+          onopen: () => { setStatus("listening"); setTranscript("Listening…"); },
           onmessage: (message: any) => {
             const content = message.serverContent;
             if (!content) return;
-
-            if (content.interrupted) {
-              stopPlayback();
-              setStatus("listening");
-            }
-
-            if (content.inputTranscription?.text) {
-              setTranscript((current) => current + "\nYou: " + content.inputTranscription.text);
-            }
-            if (content.outputTranscription?.text) {
-              setTranscript((current) => current + "\nAURA: " + content.outputTranscription.text);
-            }
-
-            const parts = content.modelTurn?.parts ?? [];
-            for (const part of parts) {
+            if (content.interrupted) { stopPlayback(); setStatus("listening"); }
+            if (content.inputTranscription?.text) setTranscript((current) => current + "\nYou: " + content.inputTranscription.text);
+            if (content.outputTranscription?.text) setTranscript((current) => current + "\nAURA: " + content.outputTranscription.text);
+            for (const part of content.modelTurn?.parts ?? []) {
               const encoded = part.inlineData?.data;
               if (!encoded) continue;
               const pcm = pcm16ToFloat32(base64ToBytes(encoded));
               const audioBuffer = outputContext.createBuffer(1, pcm.length, SAMPLE_RATE_OUT);
               audioBuffer.copyToChannel(pcm, 0);
-              const source = outputContext.createBufferSource();
-              source.buffer = audioBuffer;
-              source.connect(outputContext.destination);
+              const audioSource = outputContext.createBufferSource();
+              audioSource.buffer = audioBuffer;
+              audioSource.connect(outputContext.destination);
               const startAt = Math.max(outputContext.currentTime + 0.02, nextPlayTimeRef.current);
               nextPlayTimeRef.current = startAt + audioBuffer.duration;
-              playingRef.current.add(source);
-              source.onended = () => {
-                playingRef.current.delete(source);
+              playingRef.current.add(audioSource);
+              audioSource.onended = () => {
+                playingRef.current.delete(audioSource);
                 if (playingRef.current.size === 0 && activeRef.current) setStatus("listening");
               };
-              source.start(startAt);
+              audioSource.start(startAt);
               setStatus("speaking");
             }
           },
           onerror: (event: any) => {
             const message = event?.message || "The voice connection encountered an error.";
-            void stop().finally(() => {
-              setError(message);
-              setStatus("error");
-            });
+            void stop().finally(() => { setError(message); setStatus("error"); });
           },
           onclose: () => {
-            if (activeRef.current) {
-              void stop().finally(() => {
-                setError("The voice session closed. Reconnect to try again.");
-                setStatus("error");
-              });
-            }
+            if (activeRef.current) void stop().finally(() => { setError("The voice session closed. Reconnect to try again."); setStatus("error"); });
           },
         },
       });
       sessionRef.current = session;
-
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       streamRef.current = stream;
       activeRef.current = true;
-
       const source = inputContext.createMediaStreamSource(stream);
       const processor = inputContext.createScriptProcessor(4096, 1, 1);
       sourceRef.current = source;
       processorRef.current = processor;
       processor.onaudioprocess = (event) => {
         if (!activeRef.current || !sessionRef.current) return;
-        const input = event.inputBuffer.getChannelData(0);
-        const pcm = floatToPcm16(input);
-        sessionRef.current.sendRealtimeInput({
-          audio: { data: bytesToBase64(pcm), mimeType: "audio/pcm;rate=16000" },
-        });
+        const pcm = floatToPcm16(event.inputBuffer.getChannelData(0));
+        sessionRef.current.sendRealtimeInput({ audio: { data: bytesToBase64(pcm), mimeType: "audio/pcm;rate=16000" } });
       };
       source.connect(processor);
       processor.connect(inputContext.destination);
@@ -230,6 +179,7 @@ export default function Home() {
   };
 
   const connected = status === "listening" || status === "speaking";
+  const statusLabel = status === "idle" ? "READY WHEN YOU ARE" : status === "connecting" ? "CONNECTING…" : status === "listening" ? "LISTENING" : status === "speaking" ? "AURA IS SPEAKING" : "CONNECTION ISSUE";
 
   return (
     <main className="shell">
@@ -237,21 +187,15 @@ export default function Home() {
         <div className="wordmark"><span className="mark">A</span><span>AURA</span></div>
         <span className="version">VOICE LAB · 0.1</span>
       </header>
-
       <section className="hero">
         <p className="eyebrow">A FAMILY VOICE COMPANION</p>
         <h1>Talk naturally.<br /><span>Explore endlessly.</span></h1>
         <p className="intro">AURA is finding its voice. This first experiment focuses on one thing: a natural, responsive conversation.</p>
-
-        <div className={`orb-wrap state-${status}`} aria-hidden="true">
-          <div className="orb-ring ring-one" />
-          <div className="orb-ring ring-two" />
-          <div className="orb"><span>A</span></div>
-          <div className="orb-glow" />
+        <div className={`avatar-wrap state-${status}`} aria-label="AURA animated avatar">
+          <img src="/aura-face.gif" alt="AURA, your AI companion" className="aura-avatar" />
+          <span className="avatar-halo" />
         </div>
-
-        <p className="status" role="status">{status === "idle" ? "READY WHEN YOU ARE" : status === "connecting" ? "CONNECTING…" : status === "listening" ? "LISTENING" : status === "speaking" ? "AURA IS SPEAKING" : "CONNECTION ISSUE"}</p>
-
+        <p className="status" role="status">{statusLabel}</p>
         <div className="controls">
           {connected ? (
             <button className="stop-button" onClick={() => void stop()} aria-label="Stop voice session"><span className="stop-icon" /> Stop conversation</button>
@@ -261,7 +205,6 @@ export default function Home() {
             </button>
           )}
         </div>
-
         {error && <p className="error" role="alert">{error}</p>}
         <div className="transcript" aria-live="polite">
           <div className="transcript-label">SESSION ACTIVITY</div>
