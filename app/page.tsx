@@ -175,13 +175,18 @@ export default function Home() {
             }
           },
           onerror: (event: any) => {
-            setError(event?.message || "The voice connection encountered an error.");
-            setStatus("error");
+            const message = event?.message || "The voice connection encountered an error.";
+            void stop().finally(() => {
+              setError(message);
+              setStatus("error");
+            });
           },
           onclose: () => {
             if (activeRef.current) {
-              setError("The voice session closed. Stop and reconnect to try again.");
-              setStatus("error");
+              void stop().finally(() => {
+                setError("The voice session closed. Reconnect to try again.");
+                setStatus("error");
+              });
             }
           },
         },
