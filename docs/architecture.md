@@ -136,3 +136,12 @@ Do not log raw audio, transcripts, credentials, or unnecessary identifying infor
 ## 9. Reference-project lessons
 
 AURA takes inspiration from general product and engineering patterns documented by Mark LVIII: real-time interaction, modular providers, explicit capability boundaries, interruption handling, resilience, and measured performance. AURA is an independent implementation. No reference-project source code, assets, branding, or proprietary implementation is copied.
+
+
+## 10. Reference-aligned V0.1 audio path
+
+Mark LVIII uses Google's Gemini Live API through the `google-genai` SDK. Its current source uses a single persistent Live session, streams 16 kHz mono PCM microphone audio, receives 24 kHz mono PCM model audio, and relies on server-side turn detection. AURA follows that native Live approach with the TypeScript SDK and browser WebSocket transport.
+
+For browser safety, AURA's Vercel server route issues a short-lived, constrained ephemeral token. The browser never receives the master API key. The current prototype uses the SDK's Live connection callbacks and streams audio frames to `sendRealtimeInput`.
+
+**Deployment restriction:** Do not expose the token-minting route to the public internet until access control and effective rate limiting are in place. Vercel deployment protection is suitable for the first private test deployment. The current scaffold includes origin validation but not production-grade authentication or distributed rate limiting.
