@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "./identity.css";
 
 type Stage = "passcode" | "name" | "words" | "phrases" | "sentences" | "paragraph" | "review";
@@ -22,12 +22,25 @@ export default function IdentityEnrollmentPage() {
   const [sessionActive, setSessionActive] = useState(false);
   const [notice, setNotice] = useState("Invitation codes are issued by the Maker. Your passcode is never stored in the browser or database.");
   const [error, setError] = useState("");
+  const [recordings, setRecordings] = useState<Record<string, string>>({});
+  const [recordingKey, setRecordingKey] = useState<string | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<BlobPart[]>([]);
 
   const activeStage = stages.find((item) => item.id === stage);
   const progress = useMemo(() => {
     const index = order.indexOf(stage as (typeof order)[number]);
     return index < 0 ? 0 : Math.round(((index + 1) / order.length) * 100);
   }, [stage]);
+
+  useEffect(() => {
+    return () => {
+      recorderRef.current?.stop();
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      Object.values(recordings).forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [recordings]);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,6 +60,48 @@ export default function IdentityEnrollmentPage() {
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
+
+  async function recordPrompt(key: string) {
+    if (recordingKey) return;
+    setError("");
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+        throw new Error("Audio recording is not supported in this browser. Try the latest Safari or Chrome over HTTPS.");
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      streamRef.current = stream;
+      chunksRef.current = [];
+      const preferred = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = new MediaRecorder(stream, preferred ? { mimeType: preferred } : undefined);
+      recorderRef.current = recorder;
+      recorder.ondataavailable = (event) => { if (event.data.size) chunksRef.current.push(event.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        if (blob.size) {
+          const url = URL.createObjectURL(blob);
+          setRecordings((previous) => {
+            const old = previous[key];
+            if (old) URL.revokeObjectURL(old);
+            return { ...previous, [key]: url };
+          });
+        }
+        stream.getTracks().forEach((track) => track.stop());
+        if (streamRef.current === stream) streamRef.current = null;
+        if (recorderRef.current === recorder) recorderRef.current = null;
+        setRecordingKey(null);
+      };
+      recorder.start();
+      setRecordingKey(key);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to record audio.");
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+  }
+
+  function stopRecording() {
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+  }
 
   async function startEnrollment() {
     setBusy(true);
@@ -141,13 +196,27 @@ export default function IdentityEnrollmentPage() {
           <span className="identity-step">VOICE ENROLMENT · {order.indexOf(stage as (typeof order)[number]) + 1} OF 4</span>
           <h2>{activeStage.title}</h2>
           <p>{activeStage.detail}</p>
-          <div className="identity-prompts">{activeStage.prompt.map((prompt, index) => <div className="identity-prompt" key={prompt}><span>{String(index + 1).padStart(2, "0")}</span>{prompt}</div>)}</div>
+          <div className="identity-prompts">{activeStage.prompt.map((prompt, index) => {
+            const key = `${stage}:${index}`;
+            const url = recordings[key];
+            return <div className="identity-prompt identity-recording" key={prompt}>
+              <div className="identity-prompt-copy"><span>{String(index + 1).padStart(2, "0")}</span><p>{prompt}</p></div>
+              <div className="identity-recording-actions">
+                {recordingKey === key
+                  ? <button className="identity-secondary" onClick={stopRecording}>Stop recording</button>
+                  : <button className="identity-secondary" disabled={!!recordingKey || busy} onClick={() => void recordPrompt(key)}>{url ? "Record again" : "Record"}</button>}
+                {url && <audio controls preload="none" src={url} />}
+                {url && <span className="identity-recorded">RECORDED</span>}
+              </div>
+            </div>;
+          })}</div>
+          <p className="identity-note">{activeStage.prompt.filter((_, index) => recordings[`${stage}:${index}`]).length} of {activeStage.prompt.length} recordings captured on this device.</p>
           <div className="identity-actions">
             <button className="identity-secondary" disabled={busy || !sessionActive} onClick={() => void saveProgress(stage as (typeof order)[number], "pause")}>Pause and save</button>
-            <button className="identity-primary" disabled={busy} onClick={continueStage}>{busy ? "Saving…" : stage === "paragraph" ? "Review enrolment" : "Continue to next stage"}</button>
+            <button className="identity-primary" disabled={busy || recordingKey !== null || activeStage.prompt.some((_, index) => !recordings[`${stage}:${index}`])} onClick={continueStage}>{busy ? "Saving…" : stage === "paragraph" ? "Review enrolment" : "Continue to next stage"}</button>
           </div>
           {paused && <p className="identity-note">Paused. Return to this page to resume your saved stage.</p>}
-          <p className="identity-note">This step currently saves enrolment progress only. Microphone capture, audio-quality checks and speaker verification are not yet connected. Do not treat stage progression as a completed voice profile.</p>
+          <p className="identity-note">Recordings are held temporarily in this page only. They are not uploaded or saved to your profile; refreshing or leaving this page clears them. Voiceprint generation and speaker verification are not yet connected.</p>
         </div>}
 
         {stage === "review" && <div className="identity-card">
