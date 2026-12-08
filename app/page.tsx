@@ -177,7 +177,7 @@ export default function Home() {
     <main className={`aura-screen state-${status}`}>
       <section className="aura-stage" aria-label="AURA voice companion">
         <div className="avatar-frame">
-          <img key="aura-avatar" src="/aura-face.gif?v=2" alt="AURA" className="aura-avatar" />
+          <video key="aura-avatar-video" className="aura-avatar" src="/aura-avatar.mp4" autoPlay loop muted playsInline preload="auto" aria-label="AURA animated avatar" />
           <span className="avatar-glow" aria-hidden="true" />
         </div>
         <p className="voice-state" role="status">{label}</p>
