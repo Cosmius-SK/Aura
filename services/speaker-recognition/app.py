@@ -86,6 +86,7 @@ async def create_embedding(audio: UploadFile = File(...)) -> dict:
         embedding = F.normalize(embedding, dim=0)
     return {
         "model": MODEL_ID,
+        "model_revision": MODEL_REVISION or "unverified",
         "dimensions": int(embedding.numel()),
         "embedding": embedding.tolist(),
         "raw_audio_retained": False,
