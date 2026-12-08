@@ -7,7 +7,7 @@ button{font:inherit}
 .aura-screen:before,.aura-screen:after{content:"";position:absolute;inset:-35%;pointer-events:none;border-radius:50%;border:1px solid rgba(86,218,255,.07);transform:scale(.55);animation:ambient-wave 9s ease-out infinite}
 .aura-screen:after{animation-delay:4.5s}
 .aura-stage{width:100%;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:5vh 5vw}
-.identity-entry{position:absolute;z-index:5;top:max(20px,env(safe-area-inset-top));right:max(20px,env(safe-area-inset-right));color:rgba(183,231,245,.7);text-decoration:none;font:500 9px/1.4 ui-monospace,monospace;letter-spacing:.16em}
+.top-links{position:absolute;z-index:5;top:max(20px,env(safe-area-inset-top));right:max(20px,env(safe-area-inset-right));display:flex;gap:20px}.identity-entry,.maker-entry{position:static;z-index:5;top:max(20px,env(safe-area-inset-top));color:rgba(183,231,245,.7);text-decoration:none;font:500 9px/1.4 ui-monospace,monospace;letter-spacing:.16em}
 .identity-entry span{color:#a5faff;margin-left:5px}
 .aura-interaction{position:relative;display:block;width:min(88vw,76svh,680px);aspect-ratio:1;border:0;padding:0;background:transparent;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;outline:none}
 .aura-interaction:focus-visible{filter:drop-shadow(0 0 18px rgba(116,240,255,.65))}
