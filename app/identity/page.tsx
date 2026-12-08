@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import "./identity.css";
 
 type Stage = "passcode" | "name" | "words" | "phrases" | "sentences" | "paragraph" | "review";
 const stages: { id: Stage; title: string; detail: string; prompt: string[] }[] = [
@@ -48,7 +49,7 @@ export default function IdentityEnrollmentPage() {
           <p>AURA needs the invitation passcode provided by the Maker before starting an enrolment.</p>
           <label htmlFor="invite-code">Invitation passcode</label>
           <input id="invite-code" type="password" autoComplete="one-time-code" value={passcode} onChange={(event) => setPasscode(event.target.value)} placeholder="Enter your passcode" />
-          <button className="identity-primary" disabled={!passcode.trim()} onClick={() => setNotice("Passcode validation is not connected. This prototype will not accept or store the code.")}>Continue</button>
+          <button className="identity-primary" disabled={!passcode.trim()} onClick={() => { setStage("name"); setNotice("Preview only: passcode validation is bypassed in this prototype. No identity is authenticated."); }}>Preview next step</button>
           <p className="identity-note">Prototype only: no passcode is sent or validated here.</p>
         </div>}
 
