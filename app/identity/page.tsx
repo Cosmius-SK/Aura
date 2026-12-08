@@ -38,7 +38,6 @@ export default function IdentityEnrollmentPage() {
     return () => {
       recorderRef.current?.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
-      Object.values(recordings).forEach((url) => URL.revokeObjectURL(url));
     };
   }, [recordings]);
 
