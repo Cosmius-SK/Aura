@@ -26,5 +26,7 @@ jobs:
         run: npm install
       - name: TypeScript validation
         run: npm run typecheck
+      - name: Python service syntax check
+        run: python -m compileall -q services/speaker-recognition
       - name: Production build
         run: npm run build
