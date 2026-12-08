@@ -4,6 +4,32 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import "./identity.css";
 
 type Stage = "passcode" | "name" | "words" | "phrases" | "sentences" | "paragraph" | "review";
+type RecordingQuality = { duration: number; rms: number; clipped: number; valid: boolean; message: string };
+async function inspectRecording(blob: Blob): Promise<RecordingQuality> {
+  const context = new AudioContext();
+  try {
+    const audio = await context.decodeAudioData(await blob.arrayBuffer());
+    let energy = 0, clipped = 0, count = 0;
+    for (let channel = 0; channel < audio.numberOfChannels; channel++) {
+      const samples = audio.getChannelData(channel);
+      for (let i = 0; i < samples.length; i++) {
+        energy += samples[i] * samples[i];
+        if (Math.abs(samples[i]) >= 0.995) clipped++;
+        count++;
+      }
+    }
+    const rms = Math.sqrt(energy / Math.max(count, 1));
+    const clipping = clipped / Math.max(count, 1);
+    const valid = audio.duration >= 0.25 && rms >= 0.006 && clipping <= 0.08;
+    const message = audio.duration < 0.25 ? "Too short — record this prompt again." :
+      rms < 0.006 ? "Very low audio level — move closer to the microphone." :
+      clipping > 0.08 ? "Audio distortion detected — reduce the input level." :
+      "Basic audio checks passed.";
+    return { duration: audio.duration, rms, clipped: clipping, valid, message };
+  } finally {
+    await context.close();
+  }
+}
 const stages: { id: Exclude<Stage, "passcode" | "name" | "review">; title: string; detail: string; prompt: string[] }[] = [
   { id: "words", title: "Structured words", detail: "Start with individual sounds and common word patterns.", prompt: ["Morning", "Silver", "Window", "Remember", "Technology", "Beautiful"] },
   { id: "phrases", title: "Short phrases", detail: "Read each phrase in your everyday speaking voice.", prompt: ["Good morning, AURA.", "How are you doing today?", "Let’s try something different.", "I’ll be back in a little while."] },
@@ -23,6 +49,7 @@ export default function IdentityEnrollmentPage() {
   const [notice, setNotice] = useState("Invitation codes are issued by the Maker. Your passcode is never stored in the browser or database.");
   const [error, setError] = useState("");
   const [recordings, setRecordings] = useState<Record<string, string>>({});
+  const [recordingQuality, setRecordingQuality] = useState<Record<string, RecordingQuality>>({});
   const [recordingKey, setRecordingKey] = useState<string | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -82,6 +109,11 @@ export default function IdentityEnrollmentPage() {
             const old = previous[key];
             if (old) URL.revokeObjectURL(old);
             return { ...previous, [key]: url };
+          });
+          void inspectRecording(blob).then((quality) => {
+            setRecordingQuality((previous) => ({ ...previous, [key]: quality }));
+          }).catch(() => {
+            setRecordingQuality((previous) => ({ ...previous, [key]: { duration: 0, rms: 0, clipped: 0, valid: false, message: "Could not inspect audio. Please record again." } }));
           });
         }
         stream.getTracks().forEach((track) => track.stop());
@@ -198,6 +230,7 @@ export default function IdentityEnrollmentPage() {
           <div className="identity-prompts">{activeStage.prompt.map((prompt, index) => {
             const key = `${stage}:${index}`;
             const url = recordings[key];
+            const quality = recordingQuality[key];
             return <div className="identity-prompt identity-recording" key={prompt}>
               <div className="identity-prompt-copy"><span>{String(index + 1).padStart(2, "0")}</span><p>{prompt}</p></div>
               <div className="identity-recording-actions">
@@ -205,14 +238,16 @@ export default function IdentityEnrollmentPage() {
                   ? <button className="identity-secondary" onClick={stopRecording}>Stop recording</button>
                   : <button className="identity-secondary" disabled={!!recordingKey || busy} onClick={() => void recordPrompt(key)}>{url ? "Record again" : "Record"}</button>}
                 {url && <audio controls preload="none" src={url} />}
-                {url && <span className="identity-recorded">RECORDED</span>}
+                {url && quality && <span className={quality.valid ? "identity-recorded" : "identity-quality-warning"}>{quality.valid ? "CHECKED" : "RETAKE"} · {quality.duration.toFixed(1)}s</span>}
+                {url && quality && <span className="identity-quality-copy">{quality.message}</span>}
+                {url && !quality && <span className="identity-quality-copy">Checking audio…</span>}
               </div>
             </div>;
           })}</div>
-          <p className="identity-note">{activeStage.prompt.filter((_, index) => recordings[`${stage}:${index}`]).length} of {activeStage.prompt.length} recordings captured on this device.</p>
+          <p className="identity-note">{activeStage.prompt.filter((_, index) => recordings[`${stage}:${index}`] && recordingQuality[`${stage}:${index}`]?.valid).length} of {activeStage.prompt.length} recordings passed basic audio checks.</p>
           <div className="identity-actions">
             <button className="identity-secondary" disabled={busy || !sessionActive} onClick={() => void saveProgress(stage as (typeof order)[number], "pause")}>Pause and save</button>
-            <button className="identity-primary" disabled={busy || recordingKey !== null || activeStage.prompt.some((_, index) => !recordings[`${stage}:${index}`])} onClick={continueStage}>{busy ? "Saving…" : stage === "paragraph" ? "Review enrolment" : "Continue to next stage"}</button>
+            <button className="identity-primary" disabled={busy || recordingKey !== null || activeStage.prompt.some((_, index) => !recordings[`${stage}:${index}`] || !recordingQuality[`${stage}:${index}`]?.valid)} onClick={continueStage}>{busy ? "Saving…" : stage === "paragraph" ? "Review enrolment" : "Continue to next stage"}</button>
           </div>
           {paused && <p className="identity-note">Paused. Return to this page to resume your saved stage.</p>}
           <p className="identity-note">Recordings are held temporarily in this page only. They are not uploaded or saved to your profile; refreshing or leaving this page clears them. Voiceprint generation and speaker verification are not yet connected.</p>
