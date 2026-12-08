@@ -39,7 +39,7 @@ export default function IdentityEnrollmentPage() {
       recorderRef.current?.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
-  }, [recordings]);
+  }, [];
 
   useEffect(() => {
     let cancelled = false;
