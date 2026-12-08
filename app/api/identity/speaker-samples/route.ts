@@ -18,8 +18,7 @@ function encryptionKey(): Buffer {
   return key;
 }
 
-function encryptEmbedding(embedding: number[]) {
-  const key = encryptionKey();
+function encryptEmbedding(embedding: number[], key: Buffer) {
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
   const plaintext = Buffer.from(JSON.stringify(embedding), "utf8");
@@ -30,6 +29,7 @@ function encryptEmbedding(embedding: number[]) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!sameOrigin(request)) return NextResponse.json({ error: "Request not allowed." }, { status: 403 });
   const sessionToken = request.cookies.get("aura_enrollment")?.value;
   if (!sessionToken) return NextResponse.json({ error: "Enrolment session required." }, { status: 401 });
 
@@ -41,6 +41,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const key = encryptionKey();
     const form = await request.formData();
     const audio = form.get("audio");
     const stage = form.get("stage");
