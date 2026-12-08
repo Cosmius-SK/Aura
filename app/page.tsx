@@ -181,7 +181,7 @@ export default function Home() {
 
   return (
     <main className={`aura-screen state-${status}`}>
-      <a className="identity-entry" href="/identity">FAMILY IDENTITY <span aria-hidden="true">↗</span></a>
+      <nav className="top-links"><a className="identity-entry" href="/identity">ENROL <span aria-hidden="true">↗</span></a><a className="maker-entry" href="/maker">MAKER CONSOLE <span aria-hidden="true">↗</span></a></nav>
       <section className="aura-stage" aria-label="AURA voice companion">
         <button className="aura-interaction" onClick={handleInteraction} disabled={status === "connecting"} aria-label={connected ? "Tap to end conversation" : "Tap the energy field to start talking"}>
           <Hologram status={status} />
