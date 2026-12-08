@@ -1,6 +1,6 @@
 # AURA — Voice Identity and Enrolment
 
-**Status:** Implementation design for the first identity milestone  
+**Status:** Identity foundation and enrolment session API implemented; audio verification not implemented  
 **Branch:** `feature/voice-identity-enrollment`
 
 ## Product flow
@@ -22,8 +22,8 @@
 ## Security boundaries
 
 - An invitation passcode is an enrolment credential, not a voiceprint and not a permanent identity.
-- Store passcodes only as server-side hashes; never in browser storage, logs, source control or model prompts.
-- Rate-limit failed attempts and make invitation codes revocable/rotatable.
+- Store passcodes only as server-side HMAC digests; never in browser storage, logs, source control or model prompts.
+- Rate-limit invitation validation attempts and make invitation codes revocable/rotatable.
 - Voice matching is probabilistic. A match must use calibrated thresholds and an explicit uncertain state.
 - Do not grant privileged actions solely from a voice match. Require fresh step-up authentication for sensitive Maker actions.
 - Do not treat voice matching as liveness detection. Replay and synthetic-voice attacks need separate anti-spoofing controls.
@@ -49,35 +49,62 @@ A completed reading script must not automatically mean a successful voice profil
 
 `unknown` → `invitation_required` → `passcode_verified` → `name_required` → `enrolling_words` → `enrolling_phrases` → `enrolling_sentences` → `enrolling_paragraph` → `profile_pending_validation` → `enrolled`
 
-A user may pause from any enrolment state. Resume state should be durable, but unfinished raw audio should not be persisted by default. The user can repeat a stage after resuming.
+A user may pause from any enrolment state. Resume state is durable for the seven-day enrolment session. Raw audio is not persisted.
 
-## Proposed service boundaries
+## Implemented backend
 
-- `InvitationService`: validate Maker-issued invitations, expiry, revocation and attempt limits.
-- `IdentityEnrollmentService`: stage progression, quality checks, pause/resume and completion.
-- `SpeakerVerificationProvider`: create embeddings and return calibrated match scores.
-- `IdentityRegistry`: store encrypted speaker templates and identity metadata.
-- `ProfileAccessPolicy`: map authenticated identity to permitted profile data and capabilities.
+The dedicated Supabase project is `aura-identity` (Mumbai, PostgreSQL 17). The schema is versioned in:
+- `supabase/migrations/20261208043000_create_private_voice_identity_foundation.sql`
+- `supabase/migrations/20261208050000_add_enrollment_sessions_and_rpc.sql`
 
-## Implementation status — 8 December 2026
-
-The first database foundation has been created in the dedicated Supabase project `aura-identity` (Mumbai, PostgreSQL 17). The schema is versioned in `supabase/migrations/20261208043000_create_private_voice_identity_foundation.sql`.
-
-Created server-only tables:
+Private tables:
 - `private.invitation_codes`
 - `private.identities`
 - `private.enrollment_sessions`
 - `private.enrollment_stage_records`
 - `private.speaker_templates`
 - `private.profile_permissions`
+- `private.identity_sessions`
+- `private.enrollment_rate_limits`
 
-All six tables have RLS enabled. The `private` schema is not usable by `anon` or `authenticated`; only the server `service_role` has schema usage and table privileges. The schema is not exposed through the Data API. No raw audio is stored. Speaker-template rows are intentionally empty until a verification provider and encryption implementation are validated.
+All eight tables have RLS enabled. The `private` schema is not usable by `anon` or `authenticated`; only `service_role` has schema usage and table privileges. Public RPC functions are executable only by `service_role`. They use invoker privileges, not `SECURITY DEFINER`.
 
-This is a database foundation only. The application does not yet call these tables; invitation issuance/validation, server-side passcode hashing, atomic attempt limiting, durable stage persistence, encryption-key management, and speaker verification remain implementation tasks. Do not treat the UI prototype as authentication.
+Implemented API routes:
+- `POST /api/identity/invitations`: Maker-secret-protected invitation creation. Returns a random passcode once; stores only its HMAC digest. Default one use, configurable expiry and use cap.
+- `POST /api/identity/enroll`: validates an invitation, applies an hourly hashed-source attempt limit, creates an identity and enrolment, and issues an opaque seven-day HttpOnly/SameSite=Strict cookie. Only the HMAC digest of the session token is stored.
+- `GET /api/identity/enrollment`: retrieves the active enrolment from the HttpOnly session.
+- `PATCH /api/identity/enrollment`: persists stage selection and pause/resume state.
 
+The UI at `/identity` now calls these APIs. It deliberately does not mark voice stages as verified or completed. The reading prompts are currently navigation/progress only; no microphone recording or audio-quality analysis is connected.
 
-## Implementation gate / honest status
+## Required server environment
 
-The current AURA application has no integrated identity API or speaker-verification model. A passcode screen and reading wizard alone are onboarding UX, not voice recognition. Before enabling automatic recognition, select and validate a speaker-verification engine, establish secure server-side profile storage, and calibrate false-accept / false-reject thresholds on representative recordings and devices.
+The endpoints require these server-only environment variables:
+- `AURA_SUPABASE_URL`
+- `AURA_SUPABASE_SECRET_KEY` (modern Supabase secret key; never expose in browser)
+- `AURA_INVITATION_PEPPER` (independent high-entropy secret)
+- `AURA_SESSION_SECRET` (independent high-entropy secret)
+- `AURA_MAKER_SECRET` (independent high-entropy Maker API credential)
 
-Until those gates pass, AURA must not claim that a user is voice-authenticated. It may use the passcode-authenticated session as a temporary identity.
+The example names are documented in `.env.example`. Real values are not committed. The API endpoints are not operational until the variables are configured in the runtime environment. No production deployment has been made from this branch.
+
+## Verification performed
+
+- Applied both migrations to `aura-identity`.
+- Exercised invitation creation, enrolment creation, enrolment retrieval, and stage update in a transactional SQL verification; test rows were deleted afterward.
+- Confirmed all eight private tables have RLS enabled.
+- Confirmed `anon` and `authenticated` cannot execute the four identity RPC functions; `service_role` can.
+- Supabase security/performance/health checks returned no warning- or critical-severity issues.
+- GitHub Actions has been configured to run on pushes to this feature branch. A workflow run has not yet been observed.
+- TypeScript/build checks have not yet been run locally or in CI.
+
+## Remaining implementation gates
+
+1. Configure the required secrets in the preview runtime, then verify the API end-to-end.
+2. Add audio capture and explicit per-stage sample upload without persistent raw-audio retention.
+3. Select and validate a speaker-verification engine and embedding encryption/key-management approach.
+4. Calibrate false-accept / false-reject thresholds on representative recordings and devices.
+5. Add Maker UI, invitation revocation, identity deletion/re-enrolment, and permission management.
+6. Add automated route, abuse/rate-limit, session expiry, and security tests.
+
+Until those gates pass, AURA must not claim that a user is voice-authenticated. A valid invitation currently establishes only a temporary enrolment session.
