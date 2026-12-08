@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { GoogleGenAI, Modality } from "@google/genai";
+import Hologram from "./Hologram";
 
 type Status = "idle" | "connecting" | "listening" | "speaking" | "error";
 const MODEL = "gemini-4-live";
@@ -177,7 +178,7 @@ export default function Home() {
     <main className={`aura-screen state-${status}`}>
       <section className="aura-stage" aria-label="AURA voice companion">
         <div className="avatar-frame">
-          <video key="aura-avatar-video" className="aura-avatar" src="/aura-avatar.mp4" autoPlay loop muted playsInline preload="auto" aria-label="AURA animated avatar" />
+          <Hologram status={status} />
           <span className="avatar-glow" aria-hidden="true" />
         </div>
         <p className="voice-state" role="status">{label}</p>
