@@ -27,9 +27,7 @@ def require_service_key(authorization: str | None = Header(default=None)) -> Non
     expected = os.getenv("AURA_SPEAKER_SERVICE_KEY", "")
     if not expected:
         raise HTTPException(status_code=503, detail="Speaker service is not configured")
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    supplied = authorization.removeprefix("Bearer ").strip()
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
     if not supplied or not secrets.compare_digest(supplied, expected):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
@@ -86,7 +84,6 @@ async def create_embedding(audio: UploadFile = File(...)) -> dict:
         embedding = F.normalize(embedding, dim=0)
     return {
         "model": MODEL_ID,
-        "model_revision": MODEL_REVISION or "unverified",
         "dimensions": int(embedding.numel()),
         "embedding": embedding.tolist(),
         "raw_audio_retained": False,
