@@ -1,6 +1,6 @@
 import { createCipheriv, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { digestSession, supabaseRpc } from "@/lib/identity/server";
+import { digestSession, sameOrigin, supabaseRpc } from "@/lib/identity/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Speaker model returned an invalid embedding." }, { status: 502 });
     }
 
-    const encrypted = encryptEmbedding(modelResult.embedding);
+    const encrypted = encryptEmbedding(modelResult.embedding, key);
     const saved = await supabaseRpc<{ ok: boolean }>("save_aura_speaker_template", {
       p_session_digest: digestSession(sessionToken),
       p_provider: "speechbrain",
