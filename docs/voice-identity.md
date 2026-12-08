@@ -1,6 +1,6 @@
 # AURA — Voice Identity and Enrolment
 
-**Status:** Identity foundation and enrolment session API implemented; audio verification not implemented  
+**Status:** Identity foundation and resumable enrolment API implemented; ECAPA-TDNN inference service scaffold added; application integration and encrypted template persistence remain gated.
 **Branch:** `feature/voice-identity-enrollment`
 
 ## Product flow
@@ -9,13 +9,9 @@
 2. AURA does not start an ordinary conversation. It asks for the invitation passcode.
 3. The user enters a Maker-issued invitation passcode.
 4. After validation, AURA asks for the user's preferred name.
-5. AURA guides the user through voice enrolment:
-   - Stage 1: structured words
-   - Stage 2: short phrases
-   - Stage 3: longer sentences
-   - Stage 4: a natural paragraph
+5. AURA guides the user through voice enrolment: structured words, short phrases, longer sentences, and a natural paragraph.
 6. The user can pause at any point and resume later.
-7. The enrolment service checks recording quality and sample coverage. It asks for additional samples when quality is insufficient.
+7. The enrolment service checks recording quality and sample coverage.
 8. Only after a speaker-verification profile is successfully created does AURA mark the user as enrolled.
 9. On later sessions, AURA matches the speaker to an enrolled profile and loads only that user's preferences, memories and permissions.
 
@@ -31,80 +27,60 @@
 - Store speaker embeddings encrypted at rest, restrict access by profile ownership, and support deletion/re-enrolment.
 - Keep identity matching separate from profile permissions and conversation personalisation.
 
+## Speaker-verification engine
+
+The feature branch now contains `services/speaker-recognition`, an isolated
+CPU service using SpeechBrain ECAPA-TDNN
+(`speechbrain/spkrec-ecapa-voxceleb`, Apache-2.0). It creates normalized
+speaker embeddings and compares embeddings with cosine similarity. Raw uploads
+are processed in memory and are not persisted.
+
+The service deliberately returns `uncertain` unless an operator configures a
+threshold. No universal threshold is safe to assume: calibration must use
+representative enrolled speakers, non-enrolled speakers, family members with
+similar voices, device/microphone variation, background noise, languages, and
+replay/synthetic samples.
+
+The service is not deployed or connected to the Next.js application yet.
+Vercel functions are not used to host PyTorch inference. A private service URL
+and bearer key, a server-side Next.js adapter, authenticated sample submission,
+encrypted embedding persistence, and deletion/re-enrolment flows are still
+required. Do not configure a public client-side model endpoint.
+
 ## Enrolment quality
 
 The four-stage reading sequence is useful for coverage, but the words themselves are not the identity. A speaker-verification model must derive embeddings from clean speech and compare later speech against an enrolled template.
 
-The enrolment workflow should:
-- collect multiple independent utterances rather than one continuous recording only;
-- include natural, unscripted speech as a final calibration sample;
-- detect clipping, low signal, silence and excessive background noise;
-- collect enough speech to meet the selected model's documented minimum;
-- evaluate intra-speaker consistency and enrolment confidence;
-- test against fresh phrases not used during enrolment.
+The workflow should collect multiple independent utterances, include natural unscripted speech, detect clipping/low signal/silence/noise, and evaluate intra-speaker consistency. A completed reading script must not automatically mean a successful voice profile.
 
-A completed reading script must not automatically mean a successful voice profile. The model's quality and confidence checks are the completion gate.
-
-## Application states
-
-`unknown` → `invitation_required` → `passcode_verified` → `name_required` → `enrolling_words` → `enrolling_phrases` → `enrolling_sentences` → `enrolling_paragraph` → `profile_pending_validation` → `enrolled`
-
-A user may pause from any enrolment state. Resume state is durable for the seven-day enrolment session. Raw audio is not persisted.
-
-## Implemented backend
+## Existing backend
 
 The dedicated Supabase project is `aura-identity` (Mumbai, PostgreSQL 17). The schema is versioned in:
 - `supabase/migrations/20261208043000_create_private_voice_identity_foundation.sql`
 - `supabase/migrations/20261208050000_add_enrollment_sessions_and_rpc.sql`
 
-Private tables:
-- `private.invitation_codes`
-- `private.identities`
-- `private.enrollment_sessions`
-- `private.enrollment_stage_records`
-- `private.speaker_templates`
-- `private.profile_permissions`
-- `private.identity_sessions`
-- `private.enrollment_rate_limits`
+Private tables include invitation codes, identities, enrolment sessions and stage records, speaker templates, profile permissions, identity sessions and rate limits. All eight tables have RLS enabled; access is server-only through service-role RPCs.
 
-All eight tables have RLS enabled. The `private` schema is not usable by `anon` or `authenticated`; only `service_role` has schema usage and table privileges. Public RPC functions are executable only by `service_role`. They use invoker privileges, not `SECURITY DEFINER`.
+The current `speaker_templates.encrypted_embedding` field is not populated. No encryption/key-management implementation has been validated.
 
-Implemented API routes:
-- `POST /api/identity/invitations`: Maker-secret-protected invitation creation. Returns a random passcode once; stores only its HMAC digest. Default one use, configurable expiry and use cap.
-- `POST /api/identity/enroll`: validates an invitation, applies an hourly hashed-source attempt limit, creates an identity and enrolment, and issues an opaque seven-day HttpOnly/SameSite=Strict cookie. Only the HMAC digest of the session token is stored.
-- `GET /api/identity/enrollment`: retrieves the active enrolment from the HttpOnly session.
-- `PATCH /api/identity/enrollment`: persists stage selection and pause/resume state.
+## Required runtime secrets
 
-The UI at `/identity` now calls these APIs. It deliberately does not mark voice stages as verified or completed. The reading prompts are currently navigation/progress only; no microphone recording or audio-quality analysis is connected.
-
-## Required server environment
-
-The endpoints require these server-only environment variables:
 - `AURA_SUPABASE_URL`
-- `AURA_SUPABASE_SECRET_KEY` (modern Supabase secret key; never expose in browser)
-- `AURA_INVITATION_PEPPER` (independent high-entropy secret)
-- `AURA_SESSION_SECRET` (independent high-entropy secret)
-- `AURA_MAKER_SECRET` (independent high-entropy Maker API credential)
+- `AURA_SUPABASE_SECRET_KEY`
+- `AURA_INVITATION_PEPPER`
+- `AURA_SESSION_SECRET`
+- `AURA_MAKER_SECRET`
 
-The example names are documented in `.env.example`. Real values are not committed. The API endpoints are not operational until the variables are configured in the runtime environment. No production deployment has been made from this branch.
-
-## Verification performed
-
-- Applied both migrations to `aura-identity`.
-- Exercised invitation creation, enrolment creation, enrolment retrieval, and stage update in a transactional SQL verification; test rows were deleted afterward.
-- Confirmed all eight private tables have RLS enabled.
-- Confirmed `anon` and `authenticated` cannot execute the four identity RPC functions; `service_role` can.
-- Supabase security/performance/health checks returned no warning- or critical-severity issues.
-- GitHub Actions has been configured to run on pushes to this feature branch. A workflow run has not yet been observed.
-- TypeScript/build checks have not yet been run locally or in CI.
+The inference service additionally requires `AURA_SPEAKER_SERVICE_KEY`. The Next.js server adapter will require a private `AURA_SPEAKER_SERVICE_URL`. Never expose either in browser code.
 
 ## Remaining implementation gates
 
-1. Configure the required secrets in the preview runtime, then verify the API end-to-end.
-2. Add audio capture and explicit per-stage sample upload without persistent raw-audio retention.
-3. Select and validate a speaker-verification engine and embedding encryption/key-management approach.
-4. Calibrate false-accept / false-reject thresholds on representative recordings and devices.
-5. Add Maker UI, invitation revocation, identity deletion/re-enrolment, and permission management.
-6. Add automated route, abuse/rate-limit, session expiry, and security tests.
+1. Deploy the inference service to a controlled CPU host and pin a reviewed model revision.
+2. Add server-side service authentication and request-size/rate limits to the Next.js adapter.
+3. Encrypt embeddings with authenticated encryption and a versioned key; persist only encrypted templates.
+4. Wire the enrolment UI to submit samples and track stage quality from model results.
+5. Calibrate false-accept/false-reject thresholds using representative test data.
+6. Add anti-spoofing/liveness controls, Maker UI, invitation revocation, identity deletion/re-enrolment and permission management.
+7. Add automated service, API, abuse/rate-limit, session expiry and privacy tests.
 
-Until those gates pass, AURA must not claim that a user is voice-authenticated. A valid invitation currently establishes only a temporary enrolment session.
+Until these gates pass, AURA must not claim that a user is voice-authenticated. A valid invitation establishes only a temporary enrolment session.
