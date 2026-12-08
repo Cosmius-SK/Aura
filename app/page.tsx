@@ -172,23 +172,24 @@ export default function Home() {
   };
 
   const connected = status === "listening" || status === "speaking";
-  const label = status === "speaking" ? "SPEAKING" : status === "listening" ? "LISTENING" : status === "connecting" ? "CONNECTING" : status === "error" ? "UNAVAILABLE" : "TAP TO TALK";
+  const handleInteraction = () => {
+    if (status === "connecting") return;
+    if (connected) void stop();
+    else void connect();
+  };
+  const label = status === "speaking" ? "AURA IS SPEAKING" : status === "listening" ? "LISTENING · TAP TO END" : status === "connecting" ? "ESTABLISHING CONNECTION" : status === "error" ? "CONNECTION INTERRUPTED · TAP TO RETRY" : "TAP THE ENERGY FIELD TO SPEAK";
 
   return (
     <main className={`aura-screen state-${status}`}>
+      <a className="identity-entry" href="/identity">FAMILY IDENTITY <span aria-hidden="true">↗</span></a>
       <section className="aura-stage" aria-label="AURA voice companion">
-        <div className="avatar-frame">
+        <button className="aura-interaction" onClick={handleInteraction} disabled={status === "connecting"} aria-label={connected ? "Tap to end conversation" : "Tap the energy field to start talking"}>
           <Hologram status={status} />
-          <span className="avatar-glow" aria-hidden="true" />
-        </div>
-        <p className="voice-state" role="status">{label}</p>
-        {error && <p className="voice-error" role="alert">{error}</p>}
-        <div className="voice-control">
-          {connected ? (
-            <button className="stop-button" onClick={() => void stop()} aria-label="Stop conversation"><span className="stop-square" /></button>
-          ) : (
-            <button className="start-button" onClick={() => void connect()} disabled={status === "connecting"} aria-label="Start talking"><span className="mic-symbol">●</span></button>
-          )}
+        </button>
+        <div className="voice-copy">
+          <p className="voice-brand">A U R A</p>
+          <p className="voice-state" role="status">{label}</p>
+          {error && <p className="voice-error" role="alert">{error}</p>}
         </div>
       </section>
     </main>
