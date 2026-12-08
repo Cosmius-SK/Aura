@@ -93,8 +93,13 @@ export default function Home() {
     setError("");
     setStatus("connecting");
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access is unavailable in this browser.");
-      const response = await fetch("/api/live-token", { method: "POST" });
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access is unavailable in this browser. Use Safari or Chrome over HTTPS.");
+      // Ask for microphone permission immediately after the user's tap.
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      streamRef.current = stream;
+      const response = await fetch("/api/live-token", { method: "POST", signal: AbortSignal.timeout(15000) });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
         throw new Error(payload.error || "Could not create a secure voice session.");
@@ -107,7 +112,7 @@ export default function Home() {
       outputContextRef.current = outputContext;
       inputContextRef.current = inputContext;
       await Promise.all([outputContext.resume(), inputContext.resume()]);
-      const session = await ai.live.connect({
+      const connectPromise = ai.live.connect({
         model: model || MODEL,
         config: { responseModalities: [Modality.AUDIO], inputAudioTranscription: {}, outputAudioTranscription: {} },
         callbacks: {
@@ -145,11 +150,15 @@ export default function Home() {
           },
         },
       });
+      // Bound the handshake so a stalled socket cannot leave the interface connecting forever.
+      let connectTimer: ReturnType<typeof setTimeout> | undefined;
+      const session = await Promise.race([
+        connectPromise,
+        new Promise<never>((_, reject) => {
+          connectTimer = setTimeout(() => reject(new Error("AURA could not reach Gemini Live within 20 seconds. Check your connection and try again.")), 20000);
+        }),
+      ]).finally(() => { if (connectTimer) clearTimeout(connectTimer); });
       sessionRef.current = session;
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      streamRef.current = stream;
       activeRef.current = true;
       const source = inputContext.createMediaStreamSource(stream);
       const processor = inputContext.createScriptProcessor(4096, 1, 1);
