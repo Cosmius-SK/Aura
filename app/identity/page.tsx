@@ -51,7 +51,8 @@ export default function IdentityEnrollmentPage() {
   const [recordings, setRecordings] = useState<Record<string, string>>({});
   const [recordingQuality, setRecordingQuality] = useState<Record<string, RecordingQuality>>({});
   const [recordingKey, setRecordingKey] = useState<string | null>(null);
-  const [speakerConsent, setSpeakerConsent] = useState(false);\n  const [speakerUploads, setSpeakerUploads] = useState<Record<string, "processing" | "saved" | "failed">>({});
+  const [speakerConsent, setSpeakerConsent] = useState(false);
+  const [speakerUploads, setSpeakerUploads] = useState<Record<string, "processing" | "saved" | "failed">>({});
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
