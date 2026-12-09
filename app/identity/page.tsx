@@ -52,7 +52,7 @@ export default function IdentityEnrollmentPage() {
   const [recordingQuality, setRecordingQuality] = useState<Record<string, RecordingQuality>>({});
   const [recordingKey, setRecordingKey] = useState<string | null>(null);
   const [speakerConsent, setSpeakerConsent] = useState(false);
-  const [speakerUploads, setSpeakerUploads] = useState<Record<string, "processing" | "saved" | "failed">>({});
+  const [speakerUploads, setSpeakerUploads] = useState<Record<string, "processing" | "saved" | "unavailable" | "failed" | "not-sent">>({});
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
@@ -267,7 +267,7 @@ export default function IdentityEnrollmentPage() {
                 {url && <audio controls preload="none" src={url} />}
                 {url && quality && <span className={quality.valid ? "identity-recorded" : "identity-quality-warning"}>{quality.valid ? "CHECKED" : "RETAKE"} · {quality.duration.toFixed(1)}s</span>}
                 {url && quality && <span className="identity-quality-copy">{quality.message}</span>}
-                {url && quality?.valid && <span className="identity-quality-copy">{speakerUploads[key] === "processing" ? "Sending securely for speaker analysis…" : speakerUploads[key] === "saved" ? "Encrypted speaker sample saved" : speakerUploads[key] === "failed" ? "Speaker analysis failed — record again" : "Waiting for speaker analysis…"}</span>}
+                {url && quality?.valid && <span className="identity-quality-copy">{speakerUploads[key] === "processing" ? "Sending securely for speaker analysis…" : speakerUploads[key] === "saved" ? "Encrypted speaker sample saved" : speakerUploads[key] === "unavailable" ? "Speaker analysis unavailable — recording passed basic checks" : speakerUploads[key] === "failed" ? "Speaker analysis could not process this sample — retry when service is available" : "Speaker analysis not submitted"}</span>}
                 {url && !quality && <span className="identity-quality-copy">Checking audio…</span>}
               </div>
             </div>;
@@ -275,7 +275,7 @@ export default function IdentityEnrollmentPage() {
           <p className="identity-note">{activeStage.prompt.filter((_, index) => recordings[`${stage}:${index}`] && recordingQuality[`${stage}:${index}`]?.valid).length} of {activeStage.prompt.length} recordings passed basic audio checks.</p>
           <div className="identity-actions">
             <button className="identity-secondary" disabled={busy || !sessionActive} onClick={() => void saveProgress(stage as (typeof order)[number], "pause")}>Pause and save</button>
-            <button className="identity-primary" disabled={busy || recordingKey !== null || activeStage.prompt.some((_, index) => !recordings[`${stage}:${index}`] || !recordingQuality[`${stage}:${index}`]?.valid || speakerUploads[`${stage}:${index}`] !== "saved")} onClick={continueStage}>{busy ? "Saving…" : stage === "paragraph" ? "Review enrolment" : "Continue to next stage"}</button>
+            <button className="identity-primary" disabled={busy || recordingKey !== null || activeStage.prompt.some((_, index) => !recordings[`${stage}:${index}`] || !recordingQuality[`${stage}:${index}`]?.valid)} onClick={continueStage}>{busy ? "Saving…" : stage === "paragraph" ? "Review enrolment" : "Continue to next stage"}</button>
           </div>
           {paused && <p className="identity-note">Paused. Return to this page to resume your saved stage.</p>}
           <p className="identity-note">Raw recordings are held temporarily in this page and sent only after your consent. AURA does not retain the audio; only encrypted speaker embeddings are saved. Refreshing or leaving clears the local recordings. Automatic identity matching remains disabled until verification is calibrated.</p>
