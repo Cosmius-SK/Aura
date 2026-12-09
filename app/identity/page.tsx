@@ -115,10 +115,13 @@ export default function IdentityEnrollmentPage() {
           void inspectRecording(blob).then(async (quality) => {
             setRecordingQuality((previous) => ({ ...previous, [key]: quality }));
             if (!quality.valid) {
-              setSpeakerUploads((previous) => ({ ...previous, [key]: "failed" }));
+              setSpeakerUploads((previous) => ({ ...previous, [key]: "not-sent" }));
               return;
             }
-            if (!speakerConsent) return;
+            if (!speakerConsent) {
+              setSpeakerUploads((previous) => ({ ...previous, [key]: "not-sent" }));
+              return;
+            }
             setSpeakerUploads((previous) => ({ ...previous, [key]: "processing" }));
             try {
               const form = new FormData();
@@ -127,6 +130,11 @@ export default function IdentityEnrollmentPage() {
               const response = await fetch("/api/identity/speaker-samples", { method: "POST", body: form });
               if (!response.ok) {
                 const data = await response.json().catch(() => ({}));
+                if (response.status === 503) {
+                  setSpeakerUploads((previous) => ({ ...previous, [key]: "unavailable" }));
+                  setNotice(data.error || "Speaker analysis is not available yet. Your recording passed basic audio checks and can be kept for this session.");
+                  return;
+                }
                 throw new Error(data.error || "Speaker processing failed.");
               }
               setSpeakerUploads((previous) => ({ ...previous, [key]: "saved" }));
@@ -250,9 +258,9 @@ export default function IdentityEnrollmentPage() {
           <span className="identity-step">VOICE ENROLMENT · {order.indexOf(stage as (typeof order)[number]) + 1} OF 4</span>
           <h2>{activeStage.title}</h2>
           <p>{activeStage.detail}</p>
-          <label className="identity-note" style={{ display: "flex", gap: "10px", alignItems: "flex-start", margin: "16px 0" }}>
+          <label className="identity-consent">
             <input type="checkbox" checked={speakerConsent} onChange={(event) => setSpeakerConsent(event.target.checked)} />
-            <span>I consent to sending each recording to AURA’s private speaker-recognition service to create an encrypted voice template. Raw audio is processed transiently and is not retained.</span>
+            <span>I consent to sending each recording to AURA’s speaker-recognition service to create an encrypted voice template. If the service is unavailable, the recording remains temporary in this page and is not uploaded.</span>
           </label>
           <div className="identity-prompts">{activeStage.prompt.map((prompt, index) => {
             const key = `${stage}:${index}`;
@@ -273,6 +281,7 @@ export default function IdentityEnrollmentPage() {
             </div>;
           })}</div>
           <p className="identity-note">{activeStage.prompt.filter((_, index) => recordings[`${stage}:${index}`] && recordingQuality[`${stage}:${index}`]?.valid).length} of {activeStage.prompt.length} recordings passed basic audio checks.</p>
+          <p className="identity-analysis-notice">Speaker analysis is currently optional for stage progression. You can continue after the basic audio checks pass, but voice identity enrolment remains incomplete until every required sample is analysed and securely saved.</p>
           <div className="identity-actions">
             <button className="identity-secondary" disabled={busy || !sessionActive} onClick={() => void saveProgress(stage as (typeof order)[number], "pause")}>Pause and save</button>
             <button className="identity-primary" disabled={busy || recordingKey !== null || activeStage.prompt.some((_, index) => !recordings[`${stage}:${index}`] || !recordingQuality[`${stage}:${index}`]?.valid)} onClick={continueStage}>{busy ? "Saving…" : stage === "paragraph" ? "Review enrolment" : "Continue to next stage"}</button>
