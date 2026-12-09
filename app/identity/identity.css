@@ -2,3 +2,7 @@
 .identity-recording{display:block}.identity-prompt-copy{display:flex;gap:14px;align-items:flex-start;color:#e6effa;font-size:13px;line-height:1.5}.identity-prompt-copy p{margin:0;color:#e6effa}.identity-recording-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 0 28px}.identity-recording-actions button{min-height:38px;padding:0 14px}.identity-recording-actions audio{width:min(100%,280px);height:38px}.identity-recorded{color:#8be9f5;font:10px ui-monospace,monospace;letter-spacing:.12em}
 
 .identity-quality-warning{color:#ffbd86;font:10px ui-monospace,monospace;letter-spacing:.1em}.identity-quality-copy{flex-basis:100%;color:#9aacc1;font-size:11px;line-height:1.4}.identity-recording-actions{row-gap:7px}
+.identity-card .identity-consent{display:flex;align-items:flex-start;gap:12px;margin:16px 0;color:#aebdd0;font-size:12px;line-height:1.55;min-width:0}
+.identity-card .identity-consent input[type="checkbox"]{display:block;width:18px;min-width:18px;height:18px;flex:0 0 18px;padding:0;margin:2px 0 0;accent-color:#8be9f5;cursor:pointer}
+.identity-card .identity-consent span{display:block;flex:1;min-width:0;overflow-wrap:anywhere}
+.identity-analysis-notice{margin:12px 0;padding:12px 14px;border:1px solid rgba(139,233,245,.24);border-radius:10px;background:rgba(139,233,245,.06);color:#aebdd0;font-size:11px;line-height:1.55}
